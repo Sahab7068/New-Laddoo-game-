@@ -1,0 +1,6 @@
+{
+  "name": "Laddoo Blast",
+  "description": "Festive Indian sweets Match-3 puzzle game with boosters, 15 handcrafted levels, Google AdMob SDK integration, UMP consent, frequency capping, and ASO readiness.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

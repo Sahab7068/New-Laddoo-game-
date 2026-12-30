@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">Laddoo Blast</string>
+    <string name="admob_app_id">ca-app-pub-4223271609836011~9826160062</string>
+    <string name="play_tagline">Match sweets, spark festive combos, and master 15 handcrafted levels.</string>
+    <string name="play_short_description">Match festive Indian sweets, trigger glowing combos, and unlock sweet levels.</string>
+    <string name="action_play">Play</string>
+    <string name="action_levels">Levels</string>
+    <string name="action_bonus_challenge">Bonus Challenge</string>
+    <string name="action_settings">Settings &amp; Privacy</string>
+    <string name="action_admob_report">AdMob Report</string>
+    <string name="action_watch_ad">Watch Ad</string>
+    <string name="action_no_thanks">No Thanks, Continue</string>
+    <string name="action_next_level">Next Level</string>
+    <string name="action_retry">Play Again</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_home">Home</string>
+    <string name="cd_home_banner">Festive brass tray filled with golden laddoos, pistachio barfi, gulab jamuns, rose katli, and spiral jalebis</string>
+    <string name="cd_courtyard_bg">Warm twilight Indian courtyard decorated with marigold garlands and glowing diyas</string>
+    <string name="cd_pause_game">Pause game</string>
+    <string name="cd_hammer_booster">Hammer booster to smash one sweet</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_settings">Open settings and privacy hub</string>
+</resources>

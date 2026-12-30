@@ -1,0 +1,123 @@
+name: Build Laddoo Blast
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      HAS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      # debug.keystore repo me nahi hai, isliye yahan banta hai
+      - name: Debug keystore
+        run: |
+          keytool -genkeypair -keystore debug.keystore -storepass android \
+            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: laddoo-blast-debug
+          path: app/build/outputs/apk/debug/*.apk
+
+      # Neeche wale steps sirf tab chalenge jab signing secrets set hon
+      - name: Release keystore
+        if: env.HAS_KEYSTORE == 'true' && github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$STORE_PASSWORD" ]; then
+            echo "::error::GitHub Secret STORE_PASSWORD is empty or missing. Add it in Repo Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::GitHub Secret KEY_PASSWORD is empty or missing. Add it in Repo Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/upload.jks"
+          cat <<'EOF' > "$RUNNER_TEMP/VerifyKeystore.java"
+          import java.io.*;
+          import java.security.*;
+          public class VerifyKeystore {
+            public static void main(String[] args) throws Exception {
+              File f = new File(args[0]);
+              System.out.println("Decoded keystore bytes: " + f.length());
+              String sp = System.getenv("STORE_PASSWORD");
+              String kp = System.getenv("KEY_PASSWORD");
+              if (!sp.equals(sp.trim())) {
+                System.out.println("::warning::STORE_PASSWORD has leading/trailing spaces or newline.");
+              }
+              if (!kp.equals(kp.trim())) {
+                System.out.println("::warning::KEY_PASSWORD has leading/trailing spaces or newline.");
+              }
+              KeyStore ks;
+              try {
+                ks = KeyStore.getInstance(f, sp.toCharArray());
+              } catch (Exception e) {
+                System.out.println("::error::STORE_PASSWORD could not open upload.jks (" + e.getClass().getSimpleName() + ": " + e.getMessage() + "). Update GitHub Secrets KEYSTORE_BASE64 and STORE_PASSWORD so they match.");
+                System.exit(1);
+                return;
+              }
+              if (!ks.containsAlias("upload")) {
+                System.out.println("::error::Key alias 'upload' was not found in upload.jks (required by app/build.gradle.kts).");
+                System.exit(1);
+                return;
+              }
+              try {
+                Key k = ks.getKey("upload", kp.toCharArray());
+                if (k == null) {
+                  throw new UnrecoverableKeyException("Key returned null");
+                }
+              } catch (Exception e) {
+                System.out.println("::error::KEY_PASSWORD could not decrypt alias 'upload' (" + e.getClass().getSimpleName() + "). For PKCS12 keystores, KEY_PASSWORD must match STORE_PASSWORD.");
+                System.exit(1);
+                return;
+              }
+              System.out.println("Keystore, STORE_PASSWORD, alias 'upload', and KEY_PASSWORD verified.");
+            }
+          }
+          EOF
+          java "$RUNNER_TEMP/VerifyKeystore.java" "$RUNNER_TEMP/upload.jks"
+          rm -f "$RUNNER_TEMP/VerifyKeystore.java"
+
+      - name: Release APK and AAB
+        if: env.HAS_KEYSTORE == 'true' && github.event_name != 'pull_request'
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/upload.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
+
+      - uses: actions/upload-artifact@v7
+        if: env.HAS_KEYSTORE == 'true' && github.event_name != 'pull_request'
+        with:
+          name: laddoo-blast-release
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
