@@ -51,6 +51,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           if [ -z "$STORE_PASSWORD" ]; then
             echo "::error::GitHub Secret STORE_PASSWORD is empty or missing. Add it in Repo Settings > Secrets and variables > Actions."
@@ -64,12 +65,15 @@ jobs:
           cat <<'EOF' > "$RUNNER_TEMP/VerifyKeystore.java"
           import java.io.*;
           import java.security.*;
+          import java.security.cert.Certificate;
+          import java.util.*;
           public class VerifyKeystore {
             public static void main(String[] args) throws Exception {
               File f = new File(args[0]);
               System.out.println("Decoded keystore bytes: " + f.length());
               String sp = System.getenv("STORE_PASSWORD");
               String kp = System.getenv("KEY_PASSWORD");
+              String requestedAlias = System.getenv("KEY_ALIAS");
               if (!sp.equals(sp.trim())) {
                 System.out.println("::warning::STORE_PASSWORD has leading/trailing spaces or newline.");
               }
@@ -84,20 +88,52 @@ jobs:
                 System.exit(1);
                 return;
               }
-              if (!ks.containsAlias("upload")) {
-                System.out.println("::error::Key alias 'upload' was not found in upload.jks (required by app/build.gradle.kts).");
+              List<String> keyAliases = new ArrayList<>();
+              Enumeration<String> en = ks.aliases();
+              while (en.hasMoreElements()) {
+                String a = en.nextElement();
+                if (ks.isKeyEntry(a)) {
+                  keyAliases.add(a);
+                }
+              }
+              System.out.println("Found key alias(es): " + keyAliases);
+              String targetAlias = null;
+              if (ks.containsAlias("upload") && ks.isKeyEntry("upload")) {
+                targetAlias = "upload";
+              } else if (requestedAlias != null && !requestedAlias.isBlank() && ks.containsAlias(requestedAlias) && ks.isKeyEntry(requestedAlias)) {
+                targetAlias = requestedAlias;
+              } else if (keyAliases.size() == 1) {
+                targetAlias = keyAliases.get(0);
+              } else {
+                System.out.println("::error::Could not determine which key alias to map to 'upload'. Found: " + keyAliases + ". Add GitHub Secret KEY_ALIAS with the exact alias name.");
                 System.exit(1);
                 return;
               }
+              Key k;
               try {
-                Key k = ks.getKey("upload", kp.toCharArray());
+                k = ks.getKey(targetAlias, kp.toCharArray());
                 if (k == null) {
                   throw new UnrecoverableKeyException("Key returned null");
                 }
               } catch (Exception e) {
-                System.out.println("::error::KEY_PASSWORD could not decrypt alias 'upload' (" + e.getClass().getSimpleName() + "). For PKCS12 keystores, KEY_PASSWORD must match STORE_PASSWORD.");
+                System.out.println("::error::KEY_PASSWORD could not decrypt alias '" + targetAlias + "' (" + e.getClass().getSimpleName() + "). For PKCS12 keystores, KEY_PASSWORD must match STORE_PASSWORD.");
                 System.exit(1);
                 return;
+              }
+              if (!"upload".equals(targetAlias)) {
+                Certificate[] chain = ks.getCertificateChain(targetAlias);
+                ks.setKeyEntry("upload", k, kp.toCharArray(), chain);
+                ks.deleteEntry(targetAlias);
+                try (FileOutputStream fos = new FileOutputStream(f)) {
+                  ks.store(fos, sp.toCharArray());
+                }
+                KeyStore verify = KeyStore.getInstance(f, sp.toCharArray());
+                if (verify.getKey("upload", kp.toCharArray()) == null) {
+                  System.out.println("::error::Failed to verify remapped alias 'upload' in temporary keystore.");
+                  System.exit(1);
+                  return;
+                }
+                System.out.println("Mapped key alias '" + targetAlias + "' -> 'upload' in temporary runner copy.");
               }
               System.out.println("Keystore, STORE_PASSWORD, alias 'upload', and KEY_PASSWORD verified.");
             }
